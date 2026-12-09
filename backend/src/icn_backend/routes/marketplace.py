@@ -12,7 +12,7 @@ from icn_backend.store import NotFound
 router = APIRouter(prefix="/marketplace", tags=["vitrine"])
 
 
-def _public(p: Printer, now, online_after_s: int, issues_invoice: bool) -> PublicPrinter:
+def _public(p: Printer, now, online_after_s: int, issues_invoice: bool, photo_url: str | None = None) -> PublicPrinter:
     online = (
         p.last_seen is not None
         and (now - p.last_seen).total_seconds() < online_after_s
@@ -22,6 +22,7 @@ def _public(p: Printer, now, online_after_s: int, issues_invoice: bool) -> Publi
     assert p.price_per_hour is not None and p.region is not None
     return PublicPrinter(
         printer_id=p.printer_id,
+        photo_url=photo_url,
         name=p.name,
         kind=p.kind,
         model=p.model,
@@ -75,7 +76,8 @@ def search(
             continue
         if max_price and p.price_per_hour > max_price:
             continue
-        view = _public(p, now, settings.online_after_s, _issues_invoice(store, p.owner_id, issuers))
+        photo_url = store.printer_photo_url(p.photo_key) if p.photo_key else None
+        view = _public(p, now, settings.online_after_s, _issues_invoice(store, p.owner_id, issuers), photo_url)
         if online is not None and view.online != online:
             continue
         results.append(view)
@@ -92,7 +94,8 @@ def _published(store, printer_id: str) -> Printer:
 @router.get("/printers/{printer_id}")
 def detail(printer_id: str, store: StoreDep, settings: SettingsDep, now: NowDep) -> PublicPrinter:
     printer = _published(store, printer_id)
-    return _public(printer, now, settings.online_after_s, _issues_invoice(store, printer.owner_id))
+    photo_url = store.printer_photo_url(printer.photo_key) if printer.photo_key else None
+    return _public(printer, now, settings.online_after_s, _issues_invoice(store, printer.owner_id), photo_url)
 
 
 @router.get("/printers/{printer_id}/slots")

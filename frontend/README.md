@@ -15,7 +15,12 @@ publicado pelo workflow `frontend-pages` a cada push na `main` que mexe em `fron
 | `/reservas` | consumidor | acompanhamento, reenvio do arquivo, cancelamento, link do recibo |
 | `/carteira` | todos | saldo, compra de créditos (simulada) e extrato |
 | `/fornecedor` | fornecedor | conectores e máquinas, com status ao vivo |
-| `/fornecedor/impressora/?id=` | fornecedor | preço, região, materiais, agenda semanal, publicar; reservas recebidas |
+| `/fornecedor/impressora/?id=` | fornecedor | foto, preço, região, materiais, agenda semanal, publicar; reservas recebidas |
+
+O G-code selecionado para uma reserva e os arquivos já recebidos pelo fornecedor
+podem ser conferidos no visualizador 3D interativo (órbita, zoom e deslocamento).
+Consumidor e fornecedor também podem trocar mensagens na conversa de cada reserva,
+em **Minhas reservas** e nas reservas recebidas em **Minhas máquinas**.
 | `/conectar?codigo=` | fornecedor | confirma o código mostrado pelo app do conector |
 | `/recibos/ver/?id=` | público | prova de produção conferida pela plataforma, dentro do painel |
 | `/recibo/?id=` | público | a mesma prova em página aberta, sem login e fora do painel |

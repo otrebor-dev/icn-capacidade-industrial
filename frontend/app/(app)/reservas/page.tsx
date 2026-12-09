@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { RequireAuth } from "@/components/AppShell";
 import { InvoicePanel } from "@/components/InvoicePanel";
+import { ReservationChat } from "@/components/ReservationChat";
 import { Button, Card, Empty, ErrorBox, Loading, PageHeader, ReservationBadge } from "@/components/ui";
 import { uploadToUrl, useApi, useResource, type GcodeAnalysis, type Reservation } from "@/lib/api";
 import { credits, fmtDuration, fmtRange, shortHash, slicerName } from "@/lib/format";
@@ -91,6 +92,7 @@ function Row({ r, highlight, onChange }: { r: Reservation; highlight: boolean; o
               <ShieldCheck className="h-3.5 w-3.5" /> Recibo {r.receipt_valid ? "válido" : "inválido"} · {shortHash(r.receipt.receipt_sha256)}
             </Link>
           )}
+          <ReservationChat reservationId={r.reservation_id} role="consumer" />
           {r.state === "failed" && r.receipt_problems.length > 0 && (
             <div className="text-xs text-red-700">{r.receipt_problems.join("; ")} (créditos devolvidos)</div>
           )}

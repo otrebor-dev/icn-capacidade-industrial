@@ -70,6 +70,7 @@ locals {
         "connector-index" = { hash_key = "connector_id", range_key = "start" }
       }
     }
+    chat_messages = { hash_key = "reservation_id", range_key = "message_id", ttl = null, gsis = {} }
     wallets = { hash_key = "user_id", range_key = null, ttl = null, gsis = {} }
     ledger  = { hash_key = "user_id", range_key = "entry_id", ttl = null, gsis = {} }
   }
@@ -140,7 +141,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "gcode" {
   rule {
     id     = "expira-gcode"
     status = "Enabled"
-    filter {}
+    filter { prefix = "reservations/" }
     expiration { days = var.gcode_retention_days }
   }
   # arquivo enviado antes de reservar (POST /uploads): se não virou reserva, some em 1 dia
@@ -196,7 +197,7 @@ resource "aws_iam_role_policy" "lambda" {
       },
       {
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = "${aws_s3_bucket.gcode.arn}/*"
       },
       {

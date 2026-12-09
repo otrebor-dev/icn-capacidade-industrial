@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import { Button, Card, CardTitle, ErrorBox, Loading, MachineBadge } from "@/components/ui";
+import { GcodeViewer } from "@/components/GcodeViewer";
 import {
   uploadToUrl,
   useApi,
@@ -51,6 +52,7 @@ function PrinterPage() {
 function Details({ printer: p }: { printer: PublicPrinter }) {
   return (
     <Card className="h-fit">
+      {p.photo_url && <img src={p.photo_url} alt={`Foto de ${p.name}`} className="max-h-80 w-full rounded-t-xl object-cover" />}
       <div className="space-y-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -245,6 +247,7 @@ function Booking({ printer }: { printer: PublicPrinter }) {
               <SignInButton mode="modal"><button type="button" className="font-semibold text-blue-700 underline">Entre</button></SignInButton> para enviar o arquivo e ver quanto tempo ele precisa nesta máquina.
             </div>
           </Show>
+          {checked && <GcodeViewer file={checked.file} fileName={checked.file.name} />}
           {result && <CheckResult result={result} />}
         </div>
 

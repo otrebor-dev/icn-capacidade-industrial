@@ -104,6 +104,56 @@ def test_marketplace_filters(client):
     assert client.get(f"/marketplace/printers/{draft['printer_id']}").status_code == 404
 
 
+def test_provider_photo_upload_is_visible_in_marketplace(client, aws):
+    key = pair_connector(client)
+    printer = add_printer(client, key)
+    publish(client, printer["printer_id"])
+    image = b"\x89PNG\r\n\x1a\n" + b"test-image-data"
+
+    uploaded = client.post(
+        f"/printers/{printer['printer_id']}/photo",
+        files={"photo": ("machine.png", image, "image/png")},
+        headers=user(PROVIDER),
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    assert "X-Amz-Signature" in uploaded.json()["photo_url"]
+
+    saved = client.get("/printers/mine", headers=user(PROVIDER)).json()[0]
+    assert saved["photo_key"] == f"printer-photos/{printer['printer_id']}/image"
+    assert "X-Amz-Signature" in saved["photo_url"]
+    stored = aws.client("s3").get_object(Bucket="t-gcode", Key=saved["photo_key"])
+    assert stored["Body"].read() == image
+    assert stored["ContentType"] == "image/png"
+
+    listing = client.get("/marketplace/printers").json()[0]
+    detail = client.get(f"/marketplace/printers/{printer['printer_id']}").json()
+    assert "X-Amz-Signature" in listing["photo_url"]
+    assert "X-Amz-Signature" in detail["photo_url"]
+
+
+def test_provider_photo_upload_rejects_non_images_and_other_owners(client):
+    key = pair_connector(client)
+    printer = add_printer(client, key)
+
+    rejected = client.post(
+        f"/printers/{printer['printer_id']}/photo",
+        files={"photo": ("machine.png", b"not an image", "image/png")},
+        headers=user(PROVIDER),
+    )
+    assert rejected.status_code == 415
+    oversized = client.post(
+        f"/printers/{printer['printer_id']}/photo",
+        files={"photo": ("machine.png", b"\x89PNG\r\n\x1a\n" + bytes(5 * 1024 * 1024), "image/png")},
+        headers=user(PROVIDER),
+    )
+    assert oversized.status_code == 413
+    assert client.post(
+        f"/printers/{printer['printer_id']}/photo",
+        files={"photo": ("machine.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+        headers=user("intruso"),
+    ).status_code == 404
+
+
 def test_slots_exclude_past_and_booked(client):
     _, printer = provider_with_printer(client)
     buy(client, 100)
@@ -156,6 +206,48 @@ def test_full_reservation_lifecycle_pays_provider(client, aws, clock):
     assert kinds == ["earn"]
     assert client.get(f"/public/receipts/{rid}").json()["valid"] is True
     assert [x["reservation_id"] for x in client.get(f"/printers/{printer['printer_id']}/reservations", headers=user(PROVIDER)).json()] == [rid]
+
+
+def test_gcode_download_is_only_available_to_reservation_parties(client, aws):
+    _, printer = provider_with_printer(client)
+    buy(client, 100)
+    rid = book(client, printer["printer_id"], START, END).json()["reservation"]["reservation_id"]
+
+    unavailable = client.get(f"/reservations/{rid}/gcode", headers=user(PROVIDER))
+    assert unavailable.status_code == 404
+
+    upload_and_submit(client, aws, rid)
+    provider_url = client.get(f"/reservations/{rid}/gcode", headers=user(PROVIDER))
+    consumer_url = client.get(f"/reservations/{rid}/gcode", headers=user(CONSUMER))
+    assert provider_url.status_code == consumer_url.status_code == 200
+    assert "X-Amz-Signature" in provider_url.json()["download_url"]
+    assert client.get(f"/reservations/{rid}/gcode", headers=user("intruso")).status_code == 404
+
+
+def test_reservation_chat_is_shared_only_with_consumer_and_provider(client, clock):
+    _, printer = provider_with_printer(client)
+    buy(client, 100)
+    rid = book(client, printer["printer_id"], START, END).json()["reservation"]["reservation_id"]
+
+    sent = client.post(f"/reservations/{rid}/chat", json={"content": "  Olá, tudo bem?  "}, headers=user(CONSUMER))
+    assert sent.status_code == 201
+    assert sent.json()["content"] == "Olá, tudo bem?"
+    assert sent.json()["sender_role"] == "consumer"
+
+    clock.advance(seconds=1)
+    reply = client.post(f"/reservations/{rid}/chat", json={"content": "Tudo certo!"}, headers=user(PROVIDER))
+    assert reply.status_code == 201
+    assert reply.json()["sender_role"] == "provider"
+
+    consumer_chat = client.get(f"/reservations/{rid}/chat", headers=user(CONSUMER))
+    provider_chat = client.get(f"/reservations/{rid}/chat", headers=user(PROVIDER))
+    assert [message["content"] for message in consumer_chat.json()] == ["Olá, tudo bem?", "Tudo certo!"]
+    assert provider_chat.json() == consumer_chat.json()
+    assert client.get(f"/reservations/{rid}/chat", headers=user("intruso")).status_code == 404
+    assert client.post(f"/reservations/{rid}/chat", json={"content": "   "}, headers=user(CONSUMER)).status_code == 422
+    assert client.post(
+        f"/reservations/{rid}/chat", json={"content": "x" * 2001}, headers=user(CONSUMER)
+    ).status_code == 422
 
 
 def test_invalid_receipt_refunds_consumer(client, aws, clock):

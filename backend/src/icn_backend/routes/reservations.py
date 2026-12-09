@@ -1,6 +1,7 @@
 """Área do consumidor: reservar horário, enviar o G-code, acompanhar e cancelar."""
 
 import uuid
+from datetime import UTC
 
 from fastapi import APIRouter, HTTPException, Response
 
@@ -15,6 +16,8 @@ from icn_backend.models import (
     InvoiceCheck,
     InvoiceSubmit,
     Reservation,
+    ReservationChatMessage,
+    ReservationChatMessageCreate,
     ReservationCreate,
     ReservationCreated,
     ReservationState,
@@ -132,6 +135,43 @@ def mine(user: UserDep, store: StoreDep, now: NowDep) -> list[Reservation]:
 @router.get("/{reservation_id}")
 def get(reservation_id: str, user: UserDep, store: StoreDep, now: NowDep) -> Reservation:
     return expire_overdue(store, [_visible(store, reservation_id, user.user_id)], now)[0]
+
+
+@router.get("/{reservation_id}/gcode")
+def gcode_download(reservation_id: str, user: UserDep, store: StoreDep) -> dict[str, str]:
+    """URL temporária do G-code para o consumidor ou fornecedor da reserva."""
+    reservation = _visible(store, reservation_id, user.user_id)
+    if not reservation.file_sha256:
+        raise NotFound("o G-code ainda não foi enviado e conferido")
+    return {"download_url": store.download_url(reservation)}
+
+
+@router.get("/{reservation_id}/chat", response_model=list[ReservationChatMessage])
+def chat_messages(reservation_id: str, user: UserDep, store: StoreDep) -> list[ReservationChatMessage]:
+    _visible(store, reservation_id, user.user_id)
+    return store.chat_messages(reservation_id)
+
+
+@router.post("/{reservation_id}/chat", response_model=ReservationChatMessage, status_code=201)
+def send_chat_message(
+    reservation_id: str,
+    body: ReservationChatMessageCreate,
+    user: UserDep,
+    store: StoreDep,
+    now: NowDep,
+) -> ReservationChatMessage:
+    reservation = _visible(store, reservation_id, user.user_id)
+    created_at = now.astimezone(UTC)
+    message = ReservationChatMessage(
+        reservation_id=reservation_id,
+        message_id=f"{created_at.isoformat()}#{uuid.uuid4().hex}",
+        sender_id=user.user_id,
+        sender_role="consumer" if user.user_id == reservation.consumer_id else "provider",
+        content=body.content,
+        created_at=created_at,
+    )
+    store.create_chat_message(message)
+    return message
 
 
 @router.post("/{reservation_id}/cancel")

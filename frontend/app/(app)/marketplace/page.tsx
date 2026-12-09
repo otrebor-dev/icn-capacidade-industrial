@@ -1,8 +1,8 @@
 "use client";
 
-import { FileText, MapPin, Printer as PrinterIcon, Search, Wrench } from "lucide-react";
+import { Eye, FileText, MapPin, Printer as PrinterIcon, Search, X, Wrench } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, Empty, ErrorBox, inputClass, Loading, MachineBadge, PageHeader } from "@/components/ui";
 import { useResource, type PublicPrinter } from "@/lib/api";
 
@@ -83,8 +83,33 @@ export default function MarketplacePage() {
 
 function PrinterCard({ printer: p }: { printer: PublicPrinter }) {
   const Icon = p.kind === "cnc" ? Wrench : PrinterIcon;
+  const [photoPreview, setPhotoPreview] = useState(false);
+
+  useEffect(() => {
+    if (!photoPreview) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setPhotoPreview(false);
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [photoPreview]);
+
   return (
-    <Link href={`/marketplace/maquina?id=${p.printer_id}`} className="group flex flex-col rounded-xl border border-slate-200 bg-white transition-colors hover:border-blue-400">
+    <article className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors hover:border-blue-400">
+      {p.photo_url && (
+        <div className="relative h-36 w-full">
+          <img src={p.photo_url} alt={`Foto de ${p.name}`} loading="lazy" className="h-full w-full object-cover" />
+          <button
+            type="button"
+            onClick={() => setPhotoPreview(true)}
+            aria-label={`Ver foto de ${p.name} em tamanho original`}
+            className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-950/75 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-950"
+          >
+            <Eye className="h-4 w-4" /> Ver foto
+          </button>
+        </div>
+      )}
+      <Link href={`/marketplace/maquina?id=${p.printer_id}`} className="flex flex-1 flex-col">
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 group-hover:bg-blue-50 group-hover:text-blue-700">
@@ -126,6 +151,31 @@ function PrinterCard({ printer: p }: { printer: PublicPrinter }) {
           <span className="text-sm font-semibold text-blue-700 group-hover:underline">Reservar →</span>
         </div>
       </div>
-    </Link>
+      </Link>
+      {photoPreview && p.photo_url && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Foto de ${p.name}`}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setPhotoPreview(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setPhotoPreview(false)}
+            aria-label="Fechar visualização da foto"
+            className="absolute top-4 right-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+          >
+            <X className="h-6 w-6" />
+          </button>
+          <div className="flex max-h-full max-w-full flex-col items-center gap-2">
+            <img src={p.photo_url} alt={`Foto de ${p.name} em tamanho original`} className="max-h-[85vh] max-w-[90vw] object-contain" />
+            <p className="text-sm text-white">{p.name} · visualização sem corte</p>
+          </div>
+        </div>
+      )}
+    </article>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Eye } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -17,6 +17,8 @@ import {
   ReservationBadge,
 } from "@/components/ui";
 import { InvoicePanel } from "@/components/InvoicePanel";
+import { GcodeViewer } from "@/components/GcodeViewer";
+import { ReservationChat } from "@/components/ReservationChat";
 import { ModelPicker } from "@/components/ModelPicker";
 import { useApi, useResource, type Printer, type PrinterModelSpec, type Reservation, type Window } from "@/lib/api";
 import { credits, fmtRange, WEEKDAYS } from "@/lib/format";
@@ -88,6 +90,7 @@ function EditForm({ printer, onSaved }: { printer: Printer; onSaved: () => void 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [photoUrl, setPhotoUrl] = useState(printer.photo_url);
 
   useEffect(() => setSaved(false), [name, model, modelId, description, materials, nozzle, vol, price, city, uf, rows]);
 
@@ -114,6 +117,30 @@ function EditForm({ printer, onSaved }: { printer: Printer; onSaved: () => void 
     try {
       await api(`/printers/${printer.printer_id}`, { method: "PATCH", body: JSON.stringify(body(published)) });
       setSaved(true);
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadPhoto(file: File) {
+    setError(null);
+    setSaved(false);
+    if (file.size > 5 * 1024 * 1024) {
+      setError("A imagem deve ter no máximo 5 MB.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append("photo", file);
+      const uploaded = await api<{ photo_url: string }>(`/printers/${printer.printer_id}/photo`, {
+        method: "POST",
+        body: form,
+      });
+      setPhotoUrl(uploaded.photo_url);
       onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -160,6 +187,23 @@ function EditForm({ printer, onSaved }: { printer: Printer; onSaved: () => void 
           <Field label="Materiais" hint="Separe por vírgula."><input value={materials} onChange={(e) => setMaterials(e.target.value)} placeholder="PLA, PETG, ABS" className={inputClass} /></Field>
           <Field label="Bico (mm)"><input value={nozzle} onChange={(e) => setNozzle(e.target.value)} placeholder="0,4" inputMode="decimal" className={inputClass} /></Field>
         </div>
+        <Field label="Foto do equipamento" hint="JPEG, PNG ou WebP; até 5 MB. A foto é atualizada no marketplace assim que o envio termina.">
+          <div className="space-y-3">
+            {photoUrl && <img src={photoUrl} alt={`Foto de ${printer.name}`} className="max-h-64 w-full rounded-lg border border-slate-200 object-cover" />}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void uploadPhoto(file);
+                e.currentTarget.value = "";
+              }}
+              className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700 hover:file:bg-blue-100 disabled:opacity-50"
+            />
+            {busy && <span className="text-xs text-slate-500">Enviando foto…</span>}
+          </div>
+        </Field>
         <Field label="Volume útil (mm)" hint={filled ? "Preenchido pelo catálogo. Ajuste se a sua máquina for diferente." : undefined}>
           <div className="grid grid-cols-3 gap-2">
             {(["x", "y", "z"] as const).map((axis) => (
@@ -325,11 +369,67 @@ function Received({ printerId }: { printerId: string }) {
                 </div>
                 <ReservationBadge state={r.state} />
               </div>
+              <ReservationGcodePreview reservationId={r.reservation_id} fileName={r.file_name} available={!!r.file_sha256} />
+              <ReservationChat reservationId={r.reservation_id} role="provider" />
               <InvoicePanel r={r} role="provider" onChange={refresh} />
             </div>
           ))}
         </div>
       )}
     </Card>
+  );
+}
+
+function ReservationGcodePreview({
+  reservationId,
+  fileName,
+  available,
+}: {
+  reservationId: string;
+  fileName: string;
+  available: boolean;
+}) {
+  const api = useApi();
+  const [file, setFile] = useState<Blob | null>(null);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function showPreview() {
+    setError(null);
+    if (file) {
+      setOpen(true);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { download_url } = await api<{ download_url: string }>(`/reservations/${reservationId}/gcode`);
+      const response = await fetch(download_url);
+      if (!response.ok) throw new Error(`Não foi possível carregar o G-code (HTTP ${response.status}).`);
+      setFile(await response.blob());
+      setOpen(true);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        disabled={!available || loading}
+        onClick={() => (open ? setOpen(false) : void showPreview())}
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900 disabled:cursor-not-allowed disabled:text-slate-400"
+      >
+        <Eye className="h-4 w-4" />
+        {loading ? "Carregando G-code…" : open ? "Fechar visualização 3D" : "Visualizar G-code em 3D"}
+      </button>
+      {!available && <span className="ml-2 text-xs text-slate-500">Aguardando envio do arquivo.</span>}
+      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+      {open && file && <div className="mt-3"><GcodeViewer file={file} fileName={fileName} /></div>}
+    </div>
   );
 }

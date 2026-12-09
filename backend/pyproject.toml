@@ -12,6 +12,7 @@ dependencies = [
     "icn-connector",
     "mangum>=0.19",
     "pyjwt[crypto]>=2.9",
+    "python-multipart>=0.0.20",
     "tzdata>=2024.1",
 ]
 

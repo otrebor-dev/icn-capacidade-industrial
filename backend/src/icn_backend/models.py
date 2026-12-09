@@ -119,6 +119,7 @@ class Printer(BaseModel):
     # detalhes que o dono completa (o conector preenche o que conseguir)
     model: str = ""
     model_id: str | None = Field(None, description="modelo no catálogo (GET /printer-models)")
+    photo_key: str | None = None
     build_volume: BuildVolume | None = None
     materials: list[str] = Field(default_factory=list)
     nozzle_mm: float | None = None
@@ -154,6 +155,7 @@ class PublicPrinter(BaseModel):
     """O que o consumidor vê na vitrine."""
 
     printer_id: str
+    photo_url: str | None = None
     name: str
     kind: MachineKind
     model: str
@@ -260,6 +262,27 @@ class ReservationCreated(BaseModel):
     reservation: Reservation
     upload_url: str | None = Field(None, description="só quando a reserva foi criada sem arquivo")
     upload_expires_in_s: int | None = None
+
+
+class ReservationChatMessage(BaseModel):
+    reservation_id: str
+    message_id: str
+    sender_id: str
+    sender_role: Literal["consumer", "provider"]
+    content: str = Field(min_length=1, max_length=2000)
+    created_at: datetime
+
+
+class ReservationChatMessageCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("content")
+    @classmethod
+    def content_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("a mensagem não pode estar vazia")
+        return value
 
 
 # ---- envio antes de reservar -------------------------------------------------

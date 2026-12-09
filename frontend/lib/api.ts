@@ -38,6 +38,7 @@ export interface PrinterModelSpec {
 
 export interface PublicPrinter {
   printer_id: string;
+  photo_url: string | null;
   issues_invoice: boolean;
   name: string;
   kind: MachineKind;
@@ -80,6 +81,8 @@ export interface Printer {
   adapter: string;
   model: string;
   model_id: string | null;
+  photo_key: string | null;
+  photo_url: string | null;
   build_volume: BuildVolume | null;
   materials: string[];
   nozzle_mm: number | null;
@@ -148,6 +151,15 @@ export interface Reservation {
   requires_invoice: boolean;
   invoice_request: InvoiceRequest | null;
   invoice: Invoice | null;
+  created_at: string;
+}
+
+export interface ReservationChatMessage {
+  reservation_id: string;
+  message_id: string;
+  sender_id: string;
+  sender_role: "consumer" | "provider";
+  content: string;
   created_at: string;
 }
 
@@ -221,7 +233,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, init: RequestInit = {}, token?: string | null): Promise<T> {
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, { ...init, headers });

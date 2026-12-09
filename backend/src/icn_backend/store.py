@@ -28,6 +28,7 @@ from icn_backend.models import (
     Printer,
     PrintTiming,
     Reservation,
+    ReservationChatMessage,
     ReservationState,
     Wallet,
 )
@@ -348,6 +349,23 @@ class Store:
         items = self._query("reservations", "connector-index", "connector_id", connector_id)
         return [Reservation.model_validate_json(i["doc"]) for i in items]
 
+    def create_chat_message(self, message: ReservationChatMessage) -> None:
+        self.db.put_item(
+            TableName=self.t["chat_messages"],
+            Item=_item(
+                reservation_id=message.reservation_id,
+                message_id=message.message_id,
+                doc=message.model_dump_json(),
+            ),
+            ConditionExpression="attribute_not_exists(reservation_id) AND attribute_not_exists(message_id)",
+        )
+
+    def chat_messages(self, reservation_id: str, limit: int = 100) -> list[ReservationChatMessage]:
+        items = self._query(
+            "chat_messages", None, "reservation_id", reservation_id, forward=False, Limit=limit
+        )
+        return [ReservationChatMessage.model_validate_json(item["doc"]) for item in reversed(items)]
+
     def _reservation_put(self, r: Reservation, expected: Iterable[ReservationState] | None) -> dict:
         put: dict[str, Any] = {"TableName": self.t["reservations"], "Item": self._reservation_item(r)}
         if expected is None:
@@ -512,6 +530,31 @@ class Store:
     def pre_upload_url(self, user_id: str, upload_id: str) -> str:
         return self._put_url(self.upload_key(user_id, upload_id))
 
+    @staticmethod
+    def printer_photo_key(printer_id: str) -> str:
+        return f"printer-photos/{printer_id}/image"
+
+    def save_printer_photo(self, printer_id: str, content: bytes, content_type: str) -> str:
+        key = self.printer_photo_key(printer_id)
+        self.s3.put_object(
+            Bucket=self.bucket,
+            Key=key,
+            Body=content,
+            ContentType=content_type,
+            CacheControl="no-cache",
+        )
+        return key
+
+    def printer_photo_url(self, key: str) -> str:
+        return self.s3.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": self.bucket, "Key": key},
+            ExpiresIn=self.settings.download_url_ttl_s,
+        )
+
+    def delete_printer_photo(self, key: str) -> None:
+        self.s3.delete_object(Bucket=self.bucket, Key=key)
+
     def copy_to_reservation(self, source_key: str, r: Reservation) -> None:
         """O arquivo conferido vira o da reserva (cópia dentro do bucket: a URL de
         envio original não consegue mais trocá-lo)."""
@@ -592,6 +635,7 @@ TABLE_SCHEMAS = {
             _gsi("connector-index", "connector_id", "start"),
         ),
     ),
+    "chat_messages": _schema("reservation_id", "message_id"),
     "wallets": _schema("user_id"),
     "ledger": _schema("user_id", "entry_id"),
 }
